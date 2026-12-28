@@ -12,7 +12,10 @@ const registerUser = async (req, res) => {
     }
 
     if (password.length < 6) {
-      return res.json({ success: false, message: 'Password must be at least 6 characters' })
+      return res.json({
+        success: false,
+        message: 'Password must be at least 6 characters'
+      })
     }
 
     const cleanEmail = email.trim().toLowerCase()
@@ -22,8 +25,7 @@ const registerUser = async (req, res) => {
       return res.json({ success: false, message: 'User already exists' })
     }
 
-    const salt = await bcrypt.genSalt(10)
-    const hashedPassword = await bcrypt.hash(password, salt)
+    const hashedPassword = await bcrypt.hash(password, 10)
 
     const newUser = new userModel({
       name,
@@ -38,15 +40,14 @@ const registerUser = async (req, res) => {
       process.env.JWT_SECRET
     )
 
-    res.json({
+    return res.json({
       success: true,
       token,
       user: { name: user.name }
     })
-
   } catch (error) {
     console.log(error)
-    res.json({ success: false, message: error.message })
+    return res.json({ success: false, message: error.message })
   }
 }
 
@@ -77,41 +78,82 @@ const loginUser = async (req, res) => {
       process.env.JWT_SECRET
     )
 
-    res.json({
+    return res.json({
       success: true,
       token,
       user: { name: user.name }
     })
-
   } catch (error) {
     console.log(error)
-    res.json({ success: false, message: error.message })
+    return res.json({ success: false, message: error.message })
   }
 }
 
 const userCredits = async (req, res) => {
   try {
-    const { userId } = req.body
-
-    const user = await userModel.findById(userId)
+    const user = await userModel.findById(req.body.userId)
 
     if (!user) {
-      return res.json({
-        success: false,
-        message: 'User not found'
-      })
+      return res.json({ success: false, message: 'User not found' })
     }
 
-    res.json({
+    // Give existing accounts the default balance if missing.
+    if (user.creditBalance == null) {
+      user.creditBalance = 5
+      await user.save()
+    }
+
+    return res.json({
       success: true,
       credits: user.creditBalance,
       user: { name: user.name }
     })
-
   } catch (error) {
     console.log(error)
-    res.json({ success: false, message: error.message })
+    return res.json({ success: false, message: error.message })
   }
 }
 
-export { registerUser, loginUser, userCredits }
+// Call this ONLY after successful image generation.
+const deductCredits = async (req, res) => {
+  try {
+    const userId = req.body.userId
+
+    // Initialize older accounts that have no creditBalance field.
+    await userModel.updateOne(
+      { _id: userId, creditBalance: { $exists: false } },
+      { $set: { creditBalance: 5 } }
+    )
+
+    // Atomic deduction prevents balance going below zero.
+    const user = await userModel.findOneAndUpdate(
+      {
+        _id: userId,
+        creditBalance: { $gte: 1 }
+      },
+      {
+        $inc: { creditBalance: -1 }
+      },
+      { new: true }
+    )
+
+    if (!user) {
+      return res.json({
+        success: false,
+        message: 'Insufficient credits',
+        credits: 0
+      })
+    }
+
+    return res.json({
+      success: true,
+      message: 'One credit deducted successfully',
+      credits: user.creditBalance
+    })
+  } catch (error) {
+    console.log(error)
+    return res.json({ success: false, message: error.message })
+  }
+}
+
+export { registerUser, loginUser, userCredits, deductCredits }
