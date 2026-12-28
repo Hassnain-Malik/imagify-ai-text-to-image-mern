@@ -1,3 +1,4 @@
+
 import { createContext, useEffect, useState } from 'react'
 import axios from 'axios'
 import { toast } from 'react-toastify'
@@ -14,20 +15,65 @@ const AppContextProvider = (props) => {
   const backendUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000'
   const navigate = useNavigate()
 
-  // Ask the backend for the logged-in user's name and credit balance
   const loadCreditsData = async () => {
     try {
-      const { data } = await axios.get(backendUrl + '/api/user/credits', { headers: { token } })
+      const { data } = await axios.get(
+        backendUrl + '/api/user/credits',
+        { headers: { token } }
+      )
+
       if (data.success) {
         setCredit(data.credits)
         setUser(data.user)
       } else {
-        // token is missing/expired/invalid -> clear it
         logout()
       }
     } catch (error) {
       console.log(error)
-      toast.error(error.response?.data?.message || 'Cannot reach the server. Is the backend running?')
+      toast.error(
+        error.response?.data?.message ||
+        'Cannot reach the server. Is the backend running?'
+      )
+    }
+  }
+
+  // Deduct one credit after successful image generation.
+  const deductCredits = async () => {
+    if (!token) {
+      toast.error('Please login first')
+      return false
+    }
+
+    if (credit < 1) {
+      toast.error('Insufficient credits. Please get more credits.')
+      return false
+    }
+
+    try {
+      const { data } = await axios.post(
+        backendUrl + '/api/user/deduct',
+        {},
+        { headers: { token } }
+      )
+
+      if (data.success) {
+        setCredit(data.credits)
+        toast.success('1 credit deducted successfully')
+        return true
+      }
+
+      if (data.credits !== undefined) {
+        setCredit(data.credits)
+      }
+
+      toast.error(data.message || 'Credit deduction failed')
+      return false
+    } catch (error) {
+      console.log(error)
+      toast.error(
+        error.response?.data?.message || 'Unable to deduct credits'
+      )
+      return false
     }
   }
 
@@ -42,6 +88,9 @@ const AppContextProvider = (props) => {
   useEffect(() => {
     if (token) {
       loadCreditsData()
+    } else {
+      setUser(null)
+      setCredit(0)
     }
   }, [token])
 
@@ -56,10 +105,15 @@ const AppContextProvider = (props) => {
     credit,
     setCredit,
     loadCreditsData,
+    deductCredits,
     logout,
   }
 
-  return <AppContext.Provider value={value}>{props.children}</AppContext.Provider>
+  return (
+    <AppContext.Provider value={value}>
+      {props.children}
+    </AppContext.Provider>
+  )
 }
 
 export default AppContextProvider
