@@ -1,26 +1,33 @@
+
 import jwt from 'jsonwebtoken'
 
-// Reads the JWT from the "token" header and adds userId to req.body
-const userAuth = async (req, res, next) => {
-  const { token } = req.headers
+const userAuth = (req, res, next) => {
+  const token = req.headers.token
 
   if (!token) {
-    return res.json({ success: false, message: 'Not Authorized. Login Again' })
+    return res.status(401).json({
+      success: false,
+      message: 'Not Authorized. Login Again'
+    })
   }
 
   try {
     const tokenDecode = jwt.verify(token, process.env.JWT_SECRET)
 
-    if (tokenDecode.id) {
-      req.body = req.body || {}
-      req.body.userId = tokenDecode.id
-    } else {
-      return res.json({ success: false, message: 'Not Authorized. Login Again' })
+    if (!tokenDecode.id) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid authentication token'
+      })
     }
 
+    req.userId = tokenDecode.id
     next()
   } catch (error) {
-    res.json({ success: false, message: 'Not Authorized. Login Again' })
+    return res.status(401).json({
+      success: false,
+      message: 'Not Authorized. Login Again'
+    })
   }
 }
 
